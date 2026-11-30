@@ -51,10 +51,10 @@
               <path d="M4.5 14v4.2c0 .7.6 1.3 1.3 1.3h12.4c.7 0 1.3-.6 1.3-1.3V14"/>
             </svg>
           </span>
-          <span class="dropzone-title">Déposez votre EPUB ici</span>
+          <span class="dropzone-title">Déposez vos EPUB ici</span>
           <span class="dropzone-sub">ou <u>parcourez vos fichiers</u></span>
-          <span class="dropzone-hint" id="drop-hint">Format .epub · 100 Mo maximum · sans DRM</span>
-          <input type="file" id="fileInput" accept=".epub,application/epub+zip" hidden>
+          <span class="dropzone-hint" id="drop-hint">Un ou plusieurs .epub · 100 Mo par fichier · sans DRM</span>
+          <input type="file" id="fileInput" accept=".epub,application/epub+zip" multiple hidden>
         </div>
 
         <div class="analyzing hidden" id="analyzing">
@@ -76,6 +76,14 @@
             <ul class="book-checks hidden" id="bookChecks" aria-label="Contrôles de l'analyse"></ul>
             <button type="button" class="link-btn" id="changeFile">Choisir un autre fichier</button>
           </div>
+        </article>
+
+        <article class="batch hidden" id="batchCard">
+          <div class="batch-head">
+            <p class="batch-title" id="batchTitle">Fichiers prêts</p>
+            <button type="button" class="link-btn" id="changeBatch">Choisir d'autres fichiers</button>
+          </div>
+          <ol class="batch-list" id="batchList" aria-label="Fichiers du lot"></ol>
         </article>
 
         <p class="field-error hidden" id="fileError" role="alert"></p>
@@ -161,7 +169,7 @@
           </div>
         </div>
 
-        <label class="field" for="filename">
+        <label class="field" for="filename" id="filenameField">
           <span class="field-label">Nom du fichier</span>
           <span class="field-input">
             <input type="text" id="filename" placeholder="mon-livre" maxlength="120" autocomplete="off" spellcheck="false">
@@ -203,6 +211,7 @@
         <p class="result-meta" id="resultMeta">—</p>
       </div>
       <div class="result-actions">
+        <button type="button" class="btn btn-ghost" id="previewBtn">Aperçu</button>
         <a class="btn btn-primary" id="downloadBtn" href="#" download>Télécharger le PDF</a>
         <button type="button" class="btn btn-ghost" id="resetBtn">Convertir un autre fichier</button>
       </div>
@@ -213,6 +222,32 @@
         </p>
         <ul class="report-checks" id="reportChecks" aria-label="Contrôle qualité du PDF"></ul>
       </div>
+    </section>
+
+    <section class="batch-result hidden" id="batchResult" aria-live="polite">
+      <div class="batch-result-head">
+        <div class="batch-result-text">
+          <p class="eyebrow">Conversion par lot</p>
+          <h2 id="batchResultTitle">—</h2>
+          <p class="result-meta" id="batchResultMeta">—</p>
+        </div>
+        <div class="result-actions">
+          <a class="btn btn-primary" id="zipBtn" href="#">Tout télécharger (.zip)</a>
+          <button type="button" class="btn btn-ghost" id="batchResetBtn">Nouveau lot</button>
+        </div>
+      </div>
+      <ol class="batch-list batch-list-result" id="batchResults" aria-label="Résultats du lot"></ol>
+    </section>
+
+    <section class="preview hidden" id="previewPanel" aria-label="Aperçu du PDF">
+      <div class="preview-head">
+        <p class="preview-title" id="previewTitle">Aperçu du PDF</p>
+        <div class="preview-actions">
+          <a class="btn btn-ghost" id="previewOpen" href="#" target="_blank" rel="noopener">Ouvrir dans un onglet</a>
+          <button type="button" class="btn btn-ghost" id="previewClose">Fermer l'aperçu</button>
+        </div>
+      </div>
+      <iframe id="previewFrame" title="Aperçu du PDF converti" loading="lazy"></iframe>
     </section>
 
     <div class="alert hidden" id="errorPanel" role="alert">

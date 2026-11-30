@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import sys
 from pathlib import Path
 
 from .errors import ConversionError, DependencyError
@@ -24,8 +25,28 @@ _PANGO_HINT = (
 )
 
 
+def _bundle_dir() -> Path | None:
+    """Racine des ressources embarquées dans l'exécutable, ou None en mode source."""
+    if not getattr(sys, "frozen", False):
+        return None
+    return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+
+
 def ensure_native_libraries() -> None:
     """Indique à WeasyPrint où trouver Pango, sans modifier le PATH global."""
+    bundle = _bundle_dir()
+    if bundle is not None:
+        # Exécutable autonome : DLL et configuration fontconfig embarquées.
+        if not os.environ.get("WEASYPRINT_DLL_DIRECTORIES"):
+            os.environ["WEASYPRINT_DLL_DIRECTORIES"] = str(bundle)
+        fonts = bundle / "etc" / "fonts"
+        if fonts.is_dir() and not os.environ.get("FONTCONFIG_PATH"):
+            os.environ["FONTCONFIG_PATH"] = str(fonts)
+        try:
+            os.add_dll_directory(str(bundle))
+        except (AttributeError, OSError):
+            pass
+        return
     if os.environ.get("WEASYPRINT_DLL_DIRECTORIES"):
         return
     found = [

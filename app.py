@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import os
 import re
+import socket
+import subprocess
+import sys
 import tempfile
 import threading
+import time
+import urllib.request
 import webbrowser
+import zipfile
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request, send_file
@@ -21,11 +28,43 @@ from converter.epub_reader import MAX_EPUB_BYTES
 from converter.jobs import Job, JobStore
 
 BASE_DIR = Path(__file__).resolve().parent
-OUTPUT_DIR = BASE_DIR / "output"
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+APP_EXE = "Reliure.exe"
 MAX_UPLOAD_BYTES = MAX_EPUB_BYTES
 
-app = Flask(__name__)
+
+def _writable_output_dir() -> Path:
+    """Dossier de travail : à côté de l'exécutable s'il est inscriptible, sinon dans les données locales."""
+    if getattr(sys, "frozen", False):
+        # BASE_DIR désigne le dossier temporaire d'extraction : ancrer les jobs sur l'exécutable.
+        application_dir = Path(sys.executable).resolve().parent
+    else:
+        application_dir = BASE_DIR
+    candidates = [application_dir / "output"]
+    if getattr(sys, "frozen", False):
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+        candidates.append(local / "Reliure" / "output")
+    candidates.append(Path(tempfile.gettempdir()) / "Reliure" / "output")
+    for candidate in candidates:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            probe = candidate / ".reliure-test"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink()
+            return candidate
+        except OSError:
+            continue
+    raise RuntimeError("Aucun dossier de travail inscriptible n'a été trouvé.")
+
+
+OUTPUT_DIR = _writable_output_dir()
+# En exécutable autonome, les ressources sont décompressées dans _MEIPASS.
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+
+app = Flask(
+    __name__,
+    static_folder=str(RESOURCE_DIR / "static"),
+    template_folder=str(RESOURCE_DIR / "templates"),
+)
 app.config.update(
     MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES + 4 * 1024 * 1024,
     JSON_SORT_KEYS=False,
@@ -199,6 +238,62 @@ def job_download(job_id: str):
     )
 
 
+@app.get("/api/jobs/<job_id>/preview")
+def job_preview(job_id: str):
+    """Sert le PDF en ligne pour l'aperçu intégré (visualiseur du navigateur)."""
+    job = JOB_STORE.get(job_id)
+    if job is None:
+        return _error("Conversion introuvable ou expirée.", status=404)
+    snapshot = job.snapshot()
+    if snapshot["status"] != "done":
+        return _error("Le PDF n'est pas encore disponible.", status=409)
+    pdf = job.directory / snapshot["filename"]
+    if not pdf.is_file():
+        return _error("Le fichier PDF a expiré.", status=404)
+    return send_file(
+        pdf,
+        mimetype="application/pdf",
+        as_attachment=False,
+        download_name=snapshot["filename"],
+        max_age=0,
+    )
+
+
+@app.get("/api/jobs/zip")
+def jobs_zip():
+    """Assemble les PDF terminés d'un lot en une seule archive."""
+    job_ids = [value for value in (request.args.get("ids") or "").split(",") if value]
+    if not job_ids:
+        return _error("Aucun PDF sélectionné.", status=400)
+
+    archive = io.BytesIO()
+    used_names: set[str] = set()
+    added = 0
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for job_id in job_ids:
+            job = JOB_STORE.get(job_id)
+            if job is None:
+                continue
+            snapshot = job.snapshot()
+            pdf = job.directory / snapshot["filename"]
+            if snapshot["status"] != "done" or not pdf.is_file():
+                continue
+            name = _unique_member(snapshot["filename"], used_names)
+            bundle.write(pdf, arcname=name)
+            added += 1
+    if not added:
+        return _error("Aucun PDF terminé à télécharger.", status=404)
+
+    archive.seek(0)
+    return send_file(
+        archive,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name="Reliure-PDF.zip",
+        max_age=0,
+    )
+
+
 @app.delete("/api/jobs/<job_id>")
 def job_delete(job_id: str):
     if not JOB_STORE.delete(job_id):
@@ -272,6 +367,19 @@ def _clean_stem(value: str) -> str:
     return stem
 
 
+def _unique_member(name: str, used: set[str]) -> str:
+    """Évite les doublons dans l'archive (Deux.pdf, Deux (2).pdf, …)."""
+    candidate = name
+    stem = Path(name).stem
+    suffix = Path(name).suffix
+    counter = 2
+    while candidate.lower() in used:
+        candidate = f"{stem} ({counter}){suffix}"
+        counter += 1
+    used.add(candidate.lower())
+    return candidate
+
+
 def _cover_thumbnail(document: epub_reader.EpubDocument) -> str | None:
     raw = document.cover_bytes
     if not raw:
@@ -317,10 +425,123 @@ def _too_large(_exception):
     )
 
 
+# --------------------------------------------------------------------------- #
+# Lancement, instance unique et désinstallation
+# --------------------------------------------------------------------------- #
+
+
+def _prepare_windowed_output() -> None:
+    """Sans console, les sorties standard n'existent pas : les diriger vers un journal."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        log = OUTPUT_DIR / "reliure.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        stream = open(log, "a", encoding="utf-8", buffering=1)
+    except OSError:
+        stream = open(os.devnull, "w", encoding="utf-8")
+    sys.stdout = stream
+    sys.stderr = stream
+
+
+def _port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.25)
+        return probe.connect_ex(("127.0.0.1", port)) != 0
+
+
+def _reliure_running(port: int) -> bool:
+    """Vrai si le port répond déjà comme une instance de Reliure."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=0.8) as response:
+            payload = json.load(response)
+        return "weasyprint" in payload
+    except Exception:
+        return False
+
+
+def _open_interface(port: int) -> None:
+    webbrowser.open(f"http://127.0.0.1:{port}/")
+
+
+def _uninstall() -> None:
+    """Retire raccourcis, entrée de désinstallation et dossier d'installation."""
+    if not getattr(sys, "frozen", False):
+        print("La désinstallation n'est disponible que depuis l'application installée.")
+        return
+
+    install_dir = Path(sys.executable).resolve().parent
+    appdata = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    shortcuts = [
+        appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Reliure.lnk",
+        Path(os.environ.get("USERPROFILE") or Path.home()) / "Desktop" / "Reliure.lnk",
+    ]
+    for shortcut in shortcuts:
+        try:
+            shortcut.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    try:
+        import winreg
+
+        winreg.DeleteKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Reliure",
+        )
+    except (ImportError, OSError):
+        pass
+
+    # Le dossier ne peut pas être supprimé par le processus qui l'exécute :
+    # un script détaché attend la fermeture puis efface l'installation.
+    # Le dossier d'installation est choisi par l'utilisateur : on n'efface que les
+    # fichiers de Reliure, puis le dossier lui-même s'il est vide (jamais /s, pour
+    # ne pas emporter des documents voisins si l'installation partage un dossier).
+    script = Path(tempfile.gettempdir()) / "reliure-desinstallation.cmd"
+    script.write_text(
+        "@echo off\r\n"
+        "timeout /t 2 /nobreak >nul\r\n"
+        "taskkill /IM Reliure.exe /F >nul 2>&1\r\n"
+        "timeout /t 2 /nobreak >nul\r\n"
+        f'rmdir /s /q "{install_dir / "output"}" >nul 2>&1\r\n'
+        f'del /f /q "{install_dir / "reliure.log"}" >nul 2>&1\r\n'
+        f'del /f /q "{install_dir / APP_EXE}" >nul 2>&1\r\n'
+        f'rmdir "{install_dir}" >nul 2>&1\r\n'
+        'del /f /q "%~f0"\r\n',
+        encoding="utf-8",
+    )
+    subprocess.Popen(
+        ["cmd", "/c", str(script)],
+        creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
+        | getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        close_fds=True,
+    )
+
+
 if __name__ == "__main__":
-    port = int(os.environ.get("RELIURE_PORT", "8765"))
+    _prepare_windowed_output()
+
+    if "--uninstall" in sys.argv:
+        _uninstall()
+        raise SystemExit(0)
+
+    requested = int(os.environ.get("RELIURE_PORT", "8765"))
+    port = requested
+    while not _port_free(port) and port < requested + 20:
+        if _reliure_running(port):
+            print(f"Reliure est déjà lancé : http://127.0.0.1:{port}/")
+            if os.environ.get("RELIURE_OPEN_BROWSER", "1") != "0":
+                _open_interface(port)
+            raise SystemExit(0)
+        port += 1
+
     if os.environ.get("RELIURE_OPEN_BROWSER", "1") != "0":
-        threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}/")).start()
-    print(f"Reliure — conversion EPUB vers PDF")
+        threading.Timer(1.2, lambda: _open_interface(port)).start()
+    print("Reliure — conversion EPUB vers PDF")
     print(f"Interface : http://127.0.0.1:{port}")
-    app.run(host="127.0.0.1", port=port, debug=False, threaded=True)
+    try:
+        app.run(host="127.0.0.1", port=port, debug=False, threaded=True)
+    except OSError as exc:
+        print(f"Impossible de démarrer le serveur : {exc}")
+        time.sleep(4)
+        raise SystemExit(1)

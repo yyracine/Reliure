@@ -15,7 +15,7 @@ vanilla).
 Dossier : `D:\Documents\Dev\Freebuff\ConvertisseurEpubPdf`. Ce n'est pas le workspace
 connecté : les outils fichier doivent utiliser des **chemins absolus** et le terminal doit
 travailler depuis `/d/Documents/Dev/Freebuff/ConvertisseurEpubPdf`.
-Dépôt : <https://github.com/yyracine/EpubConvertPDF>, branche `main`. Les livres d'essai
+Dépôt : <https://github.com/yyracine/Reliure>, branche `main`. Les livres d'essai
 (`*.epub`), `output/` et `.venv/` sont ignorés : ils restent locaux et ne doivent pas être
 ajoutés au dépôt (livres sous droits).
 
@@ -24,6 +24,11 @@ ajoutés au dépôt (livres sous droits).
 ```bash
 # lancement (run.bat fait venv + dépendances + navigateur)
 .venv/Scripts/python.exe app.py                  # http://127.0.0.1:8765
+
+# constructions Windows
+dist/Reliure.exe                                 # application autonome, sans console
+build_exe.bat                                    # -> dist/Reliure.exe
+build_installer.bat                              # -> dist/ReliureSetup.exe
 
 # lancement sans navigateur, en arrière-plan
 RELIURE_PORT=8765 RELIURE_OPEN_BROWSER=0 .venv/Scripts/python.exe app.py > output/server.log 2>&1 &
@@ -70,7 +75,10 @@ avant `taskkill //PID … //F`.
 - `POST /api/inspect` — analyse d'un EPUB (métadonnées, pré-vol, options)
 - `POST /api/convert` — lance un job de conversion
 - `GET /api/jobs/<id>` — progression, étapes, rapport qualité
-- `GET /api/jobs/<id>/download` — PDF produit
+- `GET /api/jobs/<id>/download` — PDF produit (téléchargement)
+- `GET /api/jobs/<id>/preview` — PDF en ligne pour l'aperçu intégré
+- `GET /api/jobs/zip?ids=…` — archive ZIP des PDF terminés d'un lot
+- `DELETE /api/jobs/<id>` — nettoyage immédiat
 
 ## Fichiers clés
 
@@ -81,9 +89,15 @@ avant `taskkill //PID … //F`.
 - `converter/epub_reader.py` — métadonnées, spine, sommaire, couverture, DRM, classification.
 - `converter/print.css` — mise en page d'impression (page, en-têtes, folios, notes).
 - `converter/renderer.py`, `converter/quality.py`, `converter/jobs.py`, `converter/errors.py`.
-- `app.py`, `templates/index.html`, `static/` — serveur et interface.
-- `tests/` — `test_layout_and_structure.py`, `test_footnotes.py`, `test_quality_report.py`,
-  `test_copier_livres.py` (dossier temporaire, aucun fichier de livraison réel touché).
+- `app.py`, `templates/index.html`, `static/` — serveur et interface (lot, aperçu PDF).
+- `Reliure.spec` / `build_exe.bat` — exécutable Windows sans console ; journal dans
+  `output/reliure.log`, instance unique (relance = rouvre l'interface).
+- `installer.py` / `installer.spec` / `build_installer.bat` — installateur par
+  utilisateur, dossier choisi (défaut `%LOCALAPPDATA%\Programs\Reliure`), raccourcis,
+  registre `HKCU` ; désinstallation par `Reliure.exe --uninstall`.
+- `tests/` — `test_layout_and_structure.py`, `test_footnotes.py`,
+  `test_quality_report.py`, `test_api_batch.py`, `test_copier_livres.py` (dossier
+  temporaire, aucun fichier de livraison réel touché).
 - `tools/copier_livres.py` — copie des PDF de `output/livres` vers le dossier de livraison
   `D:\Documents\DEV\Test\livres-pdf`, avec empreinte MD5 (code 0 = à jour, 1 = écart ou
   échec, 2 = source absente) ; les copies orphelines sont signalées, jamais supprimées.

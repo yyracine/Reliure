@@ -2,14 +2,14 @@
 
 > **À lire au début de chaque session, à mettre à jour à la fin.**
 > Les instructions de travail (commandes, conventions, pièges) sont dans `AGENTS.md`.
-> Dernière mise à jour : 25 novembre 2026.
+> Dernière mise à jour : 30 novembre 2026.
 
 Convertisseur local EPUB → PDF « de qualité livre » (Flask + WeasyPrint 70.0 épinglé au commit
 amont `0dffae4`, Python 3.15, interface française). Aucun fichier ne quitte l'ordinateur.
 Dossier : `D:\Documents\Dev\Freebuff\ConvertisseurEpubPdf` — ce n'est **pas** le workspace
 connecté (`D:\Documents\Dev\Test`) : utiliser des chemins absolus pour lire/écrire, et
 travailler en terminal depuis `/d/Documents/Dev/Freebuff/ConvertisseurEpubPdf`.
-Dépôt : <https://github.com/yyracine/EpubConvertPDF>, branche `main` ; les livres d'essai
+Dépôt : <https://github.com/yyracine/Reliure>, branche `main` ; les livres d'essai
 (`*.epub`), `output/` et `.venv/` sont ignorés (livres sous droits, non publiés).
 
 ---
@@ -26,18 +26,35 @@ Dépôt : <https://github.com/yyracine/EpubConvertPDF>, branche `main` ; les liv
 - Classification des documents (couverture, titre, mentions, sommaire, corps, notes, index)
   à partir des types **de niveau document** uniquement.
 - **Notes de bas de page réelles** (`float: footnote`) avec appel cliquable et retour.
+- **Exécutable autonome Windows** (`dist\Reliure.exe`, ~38 Mo) construit par
+  `build_exe.bat` + `Reliure.spec` : Python, WeasyPrint, Pango, Cairo et fontconfig
+  embarqués ; aucun prérequis sur la machine cible. L'interface est servie depuis les
+  ressources extraites (`sys._MEIPASS`), le dossier de travail va à côté de l'exécutable
+  (repli `%LOCALAPPDATA%\Reliure` s'il est en lecture seule). Lancement sans console ;
+  journal dans `output\reliure.log` ; relancer l'exécutable rouvre l'instance existante.
+- **Installateur Windows** (`dist\ReliureSetup.exe`, ~50 Mo, `build_installer.bat`) :
+  installation par utilisateur dans le dossier choisi (par défaut
+  `%LOCALAPPDATA%\Programs\Reliure`, autre disque possible : `D:\Reliure`), raccourcis
+  menu Démarrer et Bureau, entrée « Applications et fonctionnalités » (registre `HKCU`),
+  désinstallation par `Reliure.exe --uninstall` limitée aux fichiers de Reliure.
+- **Conversion par lot** : jusqu'à 20 EPUB, file d'attente séquentielle, résultats par
+  fichier, téléchargement individuel ou archive ZIP.
+- **Aperçu PDF intégré** : le PDF terminé s'ouvre dans un `iframe` avec le visualiseur du
+  navigateur (route `preview` en ligne), ou dans un onglet.
 - Serveur de développement **arrêté** en fin de session (relancer avec `run.bat`, ou
   `RELIURE_PORT=8765 RELIURE_OPEN_BROWSER=0 .venv/Scripts/python.exe app.py`).
 
-Vérifications de référence (23/11/2026) :
+Vérifications de référence (30/11/2026) :
 
 | Contrôle | Résultat |
 |---|---|
-| `.venv/Scripts/python.exe -m unittest discover -s tests -v` | **24 tests OK** |
-| `compileall` (converter, tests, app.py) et `node --check static/app.js` | OK |
+| `.venv/Scripts/python.exe -m unittest discover -s tests -v` | **28 tests OK** |
+| `compileall` (converter, tests, app.py, installer.py) et `node --check static/app.js` | OK |
 | *La Ferme des Animaux* (11 pt / 1,55) | 89 p., aucune note |
 | *Management* (11 pt / 1,55) | 274 p., 56 notes en bas de page, section de notes retirée |
 | *Management* avec WeasyPrint épinglé @0dffae4 | 274 p., 56 notes, **0 décalée** (voir point 1) |
+| Exécutable sans console, `PATH` réduit à System32 | santé `ready: true`, lot de 2 EPUB converti, ZIP et aperçu servis |
+| Installation puis désinstallation | exe installé (y compris sur `D:`), raccourcis et clé `HKCU` créés, puis supprimés ; les fichiers voisins d'un dossier partagé sont conservés |
 
 ---
 
@@ -112,6 +129,44 @@ Vérifications de référence (23/11/2026) :
   appel et retour cliquables, `aside` typé converti, lien croisé ordinaire intact, lien
   note → note aboutissant à `#reliure-fn-2`.
 - README : fonctionnalité + section « Notes de bas de page ».
+
+### Session H — choix du dossier d'installation (30/11/2026)
+- `installer.py` : champ de destination éditable avec bouton **Choisir…**
+  (`filedialog.askdirectory`), `resolve_install_directory` (le dossier choisi reçoit un
+  sous-dossier `Reliure`, sauf s'il porte déjà ce nom) et `ensure_writable` pour un
+  message clair si le disque refuse l'écriture. `install()` accepte la destination ;
+  `InstallLocation` du registre suit le chemin choisi.
+- `app.py` : `--uninstall` n'efface plus le dossier avec `rmdir /s` ; il retire
+  `output`, `reliure.log` et `Reliure.exe`, puis le dossier seulement s'il est vide —
+  une installation dans un dossier partagé ne peut plus emporter les fichiers voisins.
+- Vérifié : installation sur `D:\ReliureTest\Reliure` (exe de 39 021 181 octets,
+  `InstallLocation` et raccourci corrects), lancement de l'exécutable depuis `D:` avec
+  `PATH` réduit (santé `ready: true`, WeasyPrint 70.0) ; désinstallation avec un fichier
+  voisin (`notes.txt` conservé, dossier gardé) ; désinstallation d'un dossier propre
+  (dossier, raccourcis et clé supprimés). 18 tests OK, `py_compile` app.py/installer.py.
+  Fenêtre de l'installateur non revue visuellement (seulement vérifiée démarrée).
+
+### Session G — lot, aperçu et installation (30/11/2026)
+- `app.py` : routes `GET /api/jobs/<id>/preview` (PDF en ligne) et
+  `GET /api/jobs/zip?ids=…` (archive des PDF terminés, noms dédupliqués) ; mode
+  `--uninstall` (raccourcis, clé de registre, suppression différée du dossier) ;
+  démarrage sans console avec journal, détection d'une instance déjà lancée et choix du
+  port suivant.
+- `static/app.js`, `templates/index.html`, `static/style.css` : sélection multiple et
+  dépôt de plusieurs fichiers, file d'attente séquentielle, liste d'avancement, résultats
+  par fichier, bouton ZIP, panneau d'aperçu `iframe`, bouton « Aperçu » sur le résultat
+  simple. La conversion d'un fichier seul garde son parcours (analyse, carte du livre).
+- `Reliure.spec` : `console=False`. `installer.py` + `installer.spec` + 
+  `build_installer.bat` : installateur Tkinter par utilisateur, raccourcis via
+  `WScript.Shell`, registre `HKCU`, mise à jour avec fermeture de l'instance.
+- `tests/test_api_batch.py` : aperçu en ligne, PDF inconnu, archive ZIP avec doublons,
+  archive vide.
+- Vérifié : exécutable sans console avec `PATH` réduit à System32 (santé `ready: true`,
+  conversion de deux EPUB, ZIP de 38 985 octets, aperçu `application/pdf`) ; seconde
+  instance sortie en 3 s en rouvrant l'instance existante ; installation réelle
+  (fichier, deux raccourcis, clé de registre), lancement de l'exécutable installé
+  (santé OK) puis désinstallation (dossier, raccourcis et clé supprimés). Interface non
+  revérifiée visuellement.
 
 ### Session F — contrôle visuel et corrections
 - Rendu réel de *Management* rasterisé (pypdfium2 installé temporairement dans
@@ -190,6 +245,13 @@ Vérifications de référence (23/11/2026) :
 5. **Seuil `_MAX_FOOTNOTE_CHARS` (1 200)** : arbitraire, à ajuster selon les retours.
 6. **Rapport de pré-vol / qualité** : ne mentionne pas encore le nombre de notes détectées ni
    les notes laissées en fin de livre (information utile à l'utilisateur).
+7. **Exécutable et installateur** : validés sur la machine de développement (démarrage,
+   conversion par lot, aperçu, ZIP, installation et désinstallation, avec un `PATH` sans
+   MSYS2). Pas encore lancés sur une machine vierge ; ni l'exécutable ni l'installateur
+   ne sont signés, SmartScreen affichera un avertissement au premier lancement.
+8. **Interface lot et aperçu non revérifiée visuellement** : le HTML/CSS/JS passe
+   `node --check` et les routes sont testées, mais aucun parcours dans le navigateur
+   (sélection multiple, rendu de la liste, `iframe` PDF) n'a été effectué.
 
 ---
 
@@ -226,6 +288,12 @@ node --check static/app.js
 # livraison des PDF (output/livres → D:\Documents\DEV\Test\livres-pdf, contrôle MD5)
 .venv/Scripts/python.exe tools/copier_livres.py
 .venv/Scripts/python.exe tools/copier_livres.py --verifier
+
+# exécutable autonome -> dist/Reliure.exe
+build_exe.bat
+
+# application + installateur -> dist/ReliureSetup.exe
+build_installer.bat
 ```
 
 Retrouver/arrêter le serveur : `netstat -ano | grep -E "127.0.0.1:8765\s.*LISTENING"`, puis
@@ -253,6 +321,8 @@ redécouvrir le management* (essai, 56 notes de fin).
 | `converter/renderer.py` / `quality.py` | Rendu WeasyPrint et contrôle qualité du PDF |
 | `converter/jobs.py` / `errors.py` | Suivi de progression, erreurs en français |
 | `app.py`, `templates/index.html`, `static/` | Serveur Flask et interface |
+| `Reliure.spec` / `build_exe.bat` | Empaquetage PyInstaller de l'exécutable autonome |
+| `installer.py` / `installer.spec` / `build_installer.bat` | Installateur Windows par utilisateur |
 | `tests/test_layout_and_structure.py` | Corps/interligne, raccourci `font`, classification |
 | `tests/test_footnotes.py` | Notes : placement, liens, `aside` typé, note → note |
 | `tests/test_quality_report.py` | Rapport qualité |
@@ -317,6 +387,21 @@ redécouvrir le management* (essai, 56 notes de fin).
 - **23/11/2026** — point 1 attaqué : huit variantes mesurées sur *Management* (seconde passe,
   policy ciblée, scission, saut de page, area resserrée) ; **aucune retenue**, aucune ligne
   de code produit modifiée, mesures consignées au point 1.
+- **30/11/2026** — exécutable autonome : `Reliure.spec` (fermeture des DLL Pango/Cairo de
+  MSYS2, `etc/fonts`, `print.css`, `templates`, `static`), `build_exe.bat`, adaptation de
+  `app.py` (ressources `sys._MEIPASS`, dossier de travail inscriptible) et de
+  `converter/renderer.py` (`WEASYPRINT_DLL_DIRECTORIES` et `FONTCONFIG_PATH` embarqués).
+  `dist/Reliure.exe` 38 Mo ; santé `ready: true` et conversion EPUB → PDF validées avec un
+  `PATH` réduit à System32 ; 14 tests OK, `compileall` et `node --check` OK. Interface non
+  revérifiée visuellement.
+- **30/11/2026** — conversion par lot (20 fichiers, file séquentielle, ZIP), aperçu PDF
+  intégré (route `preview` + `iframe`), exécutable sans console avec journal et instance
+  unique, installateur Windows par utilisateur avec raccourcis et désinstallation.
+  `tests/test_api_batch.py` ajouté ; 18 tests OK, `compileall` et `node --check` OK.
+  Parcours navigateur non effectué.
+- **30/11/2026** — dépôt renommé en <https://github.com/yyracine/Reliure> : travail des
+  sessions G à H commité et rebasé sur les commits du 23–25/11 (correctif WeasyPrint
+  @0dffae4, signet de secours, `tools/copier_livres.py`), puis poussé sur `main`.
 - **23/11/2026** — premier commit (`972cf66`) poussé sur
   <https://github.com/yyracine/EpubConvertPDF> (branche `main`) : 22 fichiers, `.gitignore`
   étendu à `*.epub` pour garder les livres d'essai hors du dépôt ; identité git locale

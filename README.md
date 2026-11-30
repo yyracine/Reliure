@@ -36,6 +36,14 @@ de titre. Aucun fichier ne quitte l'ordinateur.
   signets, liens internes, polices incorporées, texte hors page et métadonnées.
 - Interface française : dépôt de fichier, aperçu du livre, options, progression par
   étapes, diagnostic du moteur de rendu.
+- **Conversion par lot** : jusqu'à 20 EPUB dans une même file, convertis l'un après
+  l'autre avec les mêmes réglages ; chaque PDF se télécharge séparément ou en une archive
+  ZIP.
+- **Aperçu du PDF** dans l'application : le visualiseur du navigateur s'ouvre sous le
+  résultat, sans quitter Reliure (ou dans un onglet dédié).
+- **Installateur Windows** : `ReliureSetup.exe` installe l'application pour
+  l'utilisateur courant (sans droits administrateur), crée les raccourcis du menu
+  Démarrer et du Bureau, et s'inscrit dans « Applications et fonctionnalités ».
 
 ## Politique de saut de page
 
@@ -102,8 +110,10 @@ Animaux*, sans note, reste à 89 pages.
 
 ## Prérequis
 
-- **Python 3.10 ou plus récent** (testé avec 3.15).
-- **Pango**, bibliothèque native requise par WeasyPrint (elle ne s'installe pas via pip).
+- **Python 3.10 ou plus récent** (testé avec 3.15) — inutile avec `dist\Reliure.exe` ou
+  l'installateur.
+- **Pango**, bibliothèque native requise par WeasyPrint (elle ne s'installe pas via pip) —
+  déjà embarqué dans l'exécutable autonome.
 
 ### Installation de Pango sous Windows
 
@@ -124,7 +134,20 @@ définissez la variable d'environnement :
 setx WEASYPRINT_DLL_DIRECTORIES "C:\chemin\vers\bin"
 ```
 
-## Lancement
+## Installation (Windows)
+
+Pour l'usage courant, lancez **`dist\ReliureSetup.exe`** puis cliquez sur **Installer** :
+Reliure est copié dans `%LOCALAPPDATA%\Programs\Reliure`, les raccourcis sont créés et
+l'interface s'ouvre dans le navigateur au lancement du raccourci. Aucun terminal ne
+reste ouvert ; la désinstallation se fait depuis « Applications et fonctionnalités »
+ou via `Reliure.exe --uninstall`.
+
+Le dossier d'installation se change dans la fenêtre de l'installateur : bouton
+**Choisir…** ou saisie directe du chemin. Choisir `D:\` installe dans `D:\Reliure` ;
+l'emplacement choisi est conservé dans le registre (`InstallLocation`) et la
+désinstallation n'efface que les fichiers de Reliure, jamais le contenu voisin du dossier.
+
+## Lancement depuis les sources
 
 Double-cliquez sur **`run.bat`** : le script crée l'environnement virtuel, installe les
 dépendances au premier lancement, démarre le serveur sur `http://127.0.0.1:8765` et ouvre
@@ -144,16 +167,66 @@ Variables optionnelles :
 - `RELIURE_PORT` : port d'écoute (8765 par défaut).
 - `RELIURE_OPEN_BROWSER=0` : ne pas ouvrir le navigateur au démarrage.
 
+## Exécutable autonome (Windows)
+
+Pour distribuer Reliure à une machine sans Python ni Pango, construisez l'exécutable :
+
+```bat
+build_exe.bat
+```
+
+Le script installe PyInstaller dans `.venv`, puis produit **`dist\Reliure.exe`** (environ
+38 Mo) : un fichier unique qui embarque Python, WeasyPrint, Pango, Cairo, fontconfig et
+l'interface. Il suffit de le double-cliquer ; l'interface s'ouvre sur
+`http://127.0.0.1:8765`, sans fenêtre de console.
+
+- `Reliure.spec` décrit l'empaquetage : il embarquera la fermeture des DLL Pango de
+  `C:\msys64\ucrt64\bin` (surchargeable avec `RELIURE_MSYS2_BIN`) et `etc\fonts`.
+- Le dossier de travail est créé à côté de l'exécutable (`output\`) ; si l'emplacement
+  n'est pas inscriptible (par exemple `C:\Program Files`), il bascule vers
+  `%LOCALAPPDATA%\Reliure\output`. Les messages du serveur sont écrits dans
+  `output\reliure.log`.
+- Relancer l'exécutable alors qu'il tourne déjà ouvre l'interface de l'instance
+  existante au lieu de démarrer un second serveur.
+- Reconstruisez l'exécutable après toute modification du code : les fichiers sont figés
+  dans `dist\Reliure.exe`.
+- `build\` et `dist\` sont ignorés par git ; ne distribuez pas un exécutable non
+  reconstruit depuis les sources validées.
+
+### Installateur
+
+```bat
+build_installer.bat
+```
+
+Après avoir construit l'application, le script produit **`dist\ReliureSetup.exe`**
+(environ 50 Mo), qui embarque `Reliure.exe`. L'installation est **par utilisateur** :
+
+- copie dans `%LOCALAPPDATA%\Programs\Reliure` par défaut, ou dans le dossier choisi
+  (autre disque compris : `D:\Reliure`) ;
+- raccourcis dans le menu Démarrer et, au choix, sur le Bureau ;
+- entrée de désinstallation dans « Applications et fonctionnalités » (registre
+  `HKCU`, aucune élévation de privilèges).
+
+`installer.py` décrit l'installateur et `installer.spec` son empaquetage. Une mise à
+jour s'installe par-dessus l'ancienne version (Reliure est fermé au besoin).
+L'exécutable n'est pas signé : SmartScreen peut afficher un avertissement au premier
+lancement.
+
 ## Utilisation
 
-1. Déposez un fichier `.epub` (100 Mo maximum, sans DRM) dans la zone prévue.
-2. Vérifiez les métadonnées détectées et les éventuels avertissements.
-3. Ajustez les options : sommaire et signets, numéros de page et en-têtes, couverture et
-   page de titre, puis la mise en page (format, marges, corps, interligne) ou un preset
-   Roman, Essai, Manuel illustré. Modifiez le nom du fichier si besoin.
-4. Lancez la conversion : le rapport de contrôle qualité s'affiche avec le résultat, puis
-   téléchargez le PDF. Les fichiers sont conservés une heure dans `output/jobs/` avant
-   purge automatique.
+1. Déposez un ou plusieurs fichiers `.epub` (100 Mo par fichier, 20 fichiers maximum,
+   sans DRM) dans la zone prévue. Avec un seul fichier, Reliure affiche les métadonnées
+   et le pré-vol ; avec plusieurs, la liste du lot suffit.
+2. Pour un fichier seul, vérifiez les métadonnées détectées et les éventuels
+   avertissements, puis ajustez les options : sommaire et signets, numéros de page et
+   en-têtes, couverture et page de titre, mise en page (format, marges, corps,
+   interligne) ou preset Roman, Essai, Manuel illustré. Les réglages s'appliquent à tout
+   le lot.
+3. Lancez la conversion. Chaque PDF terminé s'affiche avec ses pages et sa taille ;
+   **Aperçu** ouvre le PDF dans l'application, et **Tout télécharger (.zip)** réunit le
+   lot. Les fichiers sont conservés une heure dans `output/jobs/` avant purge
+   automatique.
 
 ## Tests
 
@@ -167,7 +240,12 @@ forcé (page blanche et police non incorporée) doit passer en « points à vér
 ## Architecture
 
 ```
-app.py                  Serveur Flask, validation, jobs
+app.py                  Serveur Flask, validation, jobs, aperçu, archive
+installer.py            Installateur Windows par utilisateur (interface Tk)
+Reliure.spec            Empaquetage PyInstaller de l'application
+installer.spec          Empaquetage PyInstaller de l'installateur
+build_exe.bat           Construction de dist\Reliure.exe
+build_installer.bat     Construction de dist\ReliureSetup.exe
 converter/
   epub_reader.py        EbookLib : métadonnées, chapitres, sommaire, couverture, zones, DRM
   assembler.py          HTML unique : ressources, CSS, sommaire, couverture, mise en page
@@ -189,7 +267,9 @@ tests/                  Tests de non-régression
 - `POST /api/inspect` — `file` → métadonnées, couverture, avertissements
 - `POST /api/convert` — `file`, `toc`, `page_numbers`, `cover_page`, `filename` → job
 - `GET /api/jobs/<id>` — progression
-- `GET /api/jobs/<id>/download` — PDF
+- `GET /api/jobs/<id>/download` — PDF (téléchargement)
+- `GET /api/jobs/<id>/preview` — PDF en ligne pour l'aperçu intégré
+- `GET /api/jobs/zip?ids=…` — archive des PDF terminés d'un lot
 - `DELETE /api/jobs/<id>` — nettoyage immédiat
 
 ## Limites connues
@@ -206,5 +286,7 @@ tests/                  Tests de non-régression
 
 - **« Le moteur de rendu PDF n'est pas disponible »** : Pango est absent du système ou
   introuvable. Suivez la section Pango ci-dessus, puis relancez Reliure.
-- **Port déjà utilisé** : lancez `set RELIURE_PORT=8766` puis `run.bat`.
+- **Port déjà utilisé** : Reliure choisit automatiquement le port suivant ; si
+  l'instance existante est la sienne, le raccourci rouvre simplement son interface. Pour
+  forcer un port depuis les sources : `set RELIURE_PORT=8766` puis `run.bat`.
 - **Fichier refusé (413)** : l'EPUB dépasse 100 Mo.
