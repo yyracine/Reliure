@@ -40,6 +40,13 @@ def payload_path() -> Path:
     return Path(__file__).resolve().parent / "dist" / APP_EXE
 
 
+def icon_path() -> Path:
+    """Icône de la fenêtre de l'installateur (ressource embarquée en exécutable)."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS")) / "assets" / "Reliure.ico"
+    return Path(__file__).resolve().parent / "assets" / "Reliure.ico"
+
+
 def default_install_directory() -> Path:
     local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     return Path(local) / "Programs" / APP_NAME
@@ -366,6 +373,10 @@ def main() -> None:
     if not sys.platform.startswith("win"):
         raise SystemExit("L'installateur de Reliure est réservé à Windows.")
     root = tk.Tk()
+    try:
+        root.iconbitmap(default=str(icon_path()))
+    except tk.TclError:
+        pass
     try:
         root.iconname(APP_NAME)
     except tk.TclError:

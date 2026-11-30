@@ -90,6 +90,8 @@ avant `taskkill //PID … //F`.
 - `converter/print.css` — mise en page d'impression (page, en-têtes, folios, notes).
 - `converter/renderer.py`, `converter/quality.py`, `converter/jobs.py`, `converter/errors.py`.
 - `app.py`, `templates/index.html`, `static/` — serveur et interface (lot, aperçu PDF).
+- `assets/Reliure.ico` — icône Windows (16 à 256 px) dérivée de `Reliure-Icone.png`,
+  utilisée par `Reliure.spec`, `installer.spec` et la fenêtre de l'installateur.
 - `Reliure.spec` / `build_exe.bat` — exécutable Windows sans console ; journal dans
   `output/reliure.log`, instance unique (relance = rouvre l'interface).
 - `installer.py` / `installer.spec` / `build_installer.bat` — installateur par

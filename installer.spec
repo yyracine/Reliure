@@ -21,7 +21,10 @@ a = Analysis(
     [str(ROOT / "installer.py")],
     pathex=[str(ROOT)],
     binaries=[],
-    datas=[(str(PAYLOAD), "payload")],
+    datas=[
+        (str(PAYLOAD), "payload"),
+        (str(ROOT / "assets" / "Reliure.ico"), "assets"),
+    ],
     hiddenimports=[],
     excludes=["weasyprint", "pypdf", "PIL", "lxml", "ebooklib", "flask"],
     noarchive=False,
@@ -42,5 +45,5 @@ exe = EXE(
     runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
-    icon=None,
+    icon=str(ROOT / "assets" / "Reliure.ico"),
 )

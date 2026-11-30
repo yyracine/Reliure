@@ -402,6 +402,14 @@ redécouvrir le management* (essai, 56 notes de fin).
 - **30/11/2026** — dépôt renommé en <https://github.com/yyracine/Reliure> : travail des
   sessions G à H commité et rebasé sur les commits du 23–25/11 (correctif WeasyPrint
   @0dffae4, signet de secours, `tools/copier_livres.py`), puis poussé sur `main`.
+- **30/11/2026** — icône de l'application : `Reliure-Icone.png` décliné en
+  `assets/Reliure.ico` (16 à 256 px) et `static/reliure-icone.png` (favicon). Icône
+  embarquée dans `Reliure.exe` et `ReliureSetup.exe`, reprise dans la fenêtre Tkinter de
+  l'installateur et dans l'onglet du navigateur. Binaires reconstruits ; ressources
+  d'icônes vérifiées dans les deux PE (1 groupe, 7 images), exécutable relancé avec un
+  `PATH` réduit (`ready: true`) et favicon servi en 200 ; 28 tests OK. Icônes non
+  inspectées visuellement (barre des tâches, Explorateur, fenêtre de l'installateur).
+  Commité et poussé sur `main` de <https://github.com/yyracine/Reliure>.
 - **23/11/2026** — premier commit (`972cf66`) poussé sur
   <https://github.com/yyracine/EpubConvertPDF> (branche `main`) : 22 fichiers, `.gitignore`
   étendu à `*.epub` pour garder les livres d'essai hors du dépôt ; identité git locale

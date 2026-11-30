@@ -123,5 +123,5 @@ exe = EXE(
     # Application de bureau : pas de console ; les messages vont dans output/reliure.log.
     console=False,
     disable_windowed_traceback=False,
-    icon=None,
+    icon=str(ROOT / "assets" / "Reliure.ico"),
 )
